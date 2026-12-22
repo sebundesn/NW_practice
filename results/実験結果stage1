@@ -1,0 +1,18 @@
+docker exec clab-bgp-r2 ip link set eth3 downの前後
+
+64 bytes from 203.0.113.1: icmp_seq=323 ttl=63 time=0.122 ms
+64 bytes from 203.0.113.1: icmp_seq=324 ttl=63 time=0.113 ms
+64 bytes from 203.0.113.1: icmp_seq=325 ttl=63 time=0.175 ms
+64 bytes from 203.0.113.1: icmp_seq=326 ttl=63 time=0.189 ms
+64 bytes from 203.0.113.1: icmp_seq=327 ttl=63 time=0.135 ms
+From 10.1.12.2 icmp_seq=328 Destination Net Unreachable
+64 bytes from 203.0.113.1: icmp_seq=329 ttl=63 time=0.256 ms
+64 bytes from 203.0.113.1: icmp_seq=330 ttl=63 time=0.120 ms
+64 bytes from 203.0.113.1: icmp_seq=331 ttl=63 time=0.167 ms
+64 bytes from 203.0.113.1: icmp_seq=332 ttl=63 time=0.140 ms
+
+
+メインルーターを意図的にdownさせて、冗長化の様子をpingで見たが、0.2秒で切り替わった。
+
+tcpdump -ni eth3 tcp port 179
+を見たら,KEEPALIVEパケットを60秒間隔で送っていた。
