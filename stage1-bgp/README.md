@@ -37,6 +37,7 @@
 
 ### 0. 準備
 段階1-1（stage1-ospf）のラボは止めておく（`clab destroy -t ../stage1-ospf/ospf.clab.yml --cleanup`）。
+前に作った同じ名前のラボが**止まったまま残っている**と、起動でエラーになる。`docker ps -a | grep clab-` で確認し、`clab-bgp-` が残っていれば `clab destroy -t bgp.clab.yml --cleanup` で消しておく（`docker ps` だけだと止まっているコンテナは見えない）。
 `lab-linux` イメージは段階1-1で作ったものを使う。
 
 ### 1. 起動する
@@ -58,13 +59,28 @@ docker exec clab-bgp-r4 vtysh -c "show ip bgp summary"
 ### 3. 行きの経路（社内→ISP）を見る
 ```bash
 docker exec clab-bgp-r1 vtysh -c "show ip bgp"
-docker exec clab-bgp-r1 vtysh -c "show ip bgp 203.0.113.0/24"
+docker exec clab-bgp-r3 vtysh -c "show ip bgp 203.0.113.0/24"
 ```
 **期待**:
-- 203.0.113.0/24 の候補が2つ。`>`（ベスト）が付くのは Next Hop **10.0.0.2**（r2）
-- 詳しく見ると、r2経由は `localpref 200`、r3経由は `localpref 100`
+- r1 の 203.0.113.0/24 は**1行だけ**: `*>i 203.0.113.0/24  10.0.0.2  0  200  0  65002 i`（r2経由、LocPrf 200）
+- r3 で見ると候補が**2つ**: r2からiBGPで来た経路（`localpref 200`・`internal`・`best`）と、r4から直接来た経路（`external`。LOCAL_PREFの表示が無いものは既定の100として扱われる）
 
-**分かること**: LOCAL_PREFが大きいr2経由が選ばれた ＝ 行きは主系。
+**分かること**:
+- LOCAL_PREFが大きいr2経由がAS内のベストになった ＝ 行きは主系
+- r1に1行しか来ないのは、r3が「自分のベスト（r2から聞いた経路）」しか広報せず、しかも**iBGPで聞いた経路は別のiBGPの相手に渡さない**ルール（iBGPスプリットホライズン）があるから。r3がr4から直接聞いた経路はベストではないので、r1には渡らない
+
+`show ip bgp` の読み方:
+
+| 列 | 意味 |
+|---|---|
+| `*` `>` `i`（左端） | 有効な経路 / ベスト / iBGPで受け取った |
+| Network | 宛先のネットワーク |
+| Next Hop | 次に渡す相手。`0.0.0.0` は自分で作った経路。`10.0.0.2` はr2のループバック（r2の `next-hop-self` のおかげ） |
+| Metric | MED（隣のASへ「こっちから入って」と伝える値。ここでは0） |
+| LocPrf | LOCAL_PREF（AS内での優先度。大きいほど優先。自分で作った経路は空欄） |
+| Weight | そのルーターの中だけの優先度。自分で作った経路は32768、受け取った経路は0 |
+| Path | 通ってきたAS（AS_PATH）。自分のAS内の経路は空 |
+| 右端の `i` | Origin（経路の出どころ）。`network` 文で作った経路はIGP＝`i` |
 
 ### 4. 帰りの経路（ISP→社内）を見る
 ```bash

@@ -32,6 +32,7 @@ clab version            # containerlab のバージョンが出ればOK
 docker build -t lab-linux images/lab-linux   # パケットを見る道具（tcpdump）入りのイメージ
 ```
 - containerlab が入っていなければ https://containerlab.dev/install/ の手順で入れる
+- 前に作ったラボが**止まったまま残っている**と、同じ名前のラボの起動でエラーになる。`docker ps -a | grep clab-` で確認し、残っていれば `clab destroy --all --cleanup`（`docker ps` だけだと止まっているコンテナは見えない）
 - 以下で「権限がない」と言われたら、`clab` の前に `sudo` を付ける
 
 ### 1. 起動する
