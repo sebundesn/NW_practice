@@ -1,0 +1,159 @@
+# 段階3: FW・NAT・DMZ・DNS・Web（段階2の本社LANに足す）
+#   r1   = 境界ルーター兼ファイアウォール（FRR + nftables）。DMZ(eth5)を持つ
+#   dmz1 = 公開サーバ（BIND: 社外向け権威DNS、nginx: 公開Web）
+#   srv1 = 社内サーバ（dnsmasq: DHCP、unbound: 社内向けキャッシュDNS）
+#   ext1 = インターネット上の利用者（r4の先、203.0.113.10）
+#   その他は段階2と同じ（cs1/cs2=VRRP、sw1=VLAN、pc1/pc2=社員PC・開発PC）
+name: corp
+
+topology:
+  kinds:
+    frr:
+      image: quay.io/frrouting/frr:containerlab-10.7.1
+      daemons: [ospfd, bgpd, vrrpd]
+  nodes:
+    r1:
+      kind: frr
+      image: lab-frr
+      startup-config: r1/frr.conf
+      binds:
+        - r1/nftables.conf:/etc/nftables.conf:ro
+      exec:
+        - nft -f /etc/nftables.conf
+    r2: {kind: frr, startup-config: r2/frr.conf}
+    r3: {kind: frr, startup-config: r3/frr.conf}
+    r4: {kind: frr, startup-config: r4/frr.conf}
+
+    cs1:
+      kind: frr
+      startup-config: cs1/frr.conf
+      exec:
+        # 管理用eth0の既定経路を消す（OSPFでr1から配られる既定経路を使う）
+        - ip route del default
+        - sysctl -w net.ipv4.conf.all.ignore_routes_with_linkdown=1
+        - ip link add link eth2 name eth2.10 type vlan id 10
+        - ip link add link eth2 name eth2.20 type vlan id 20
+        - ip link set eth2.10 up
+        - ip link set eth2.20 up
+        - ip link add vrrp10 link eth2.10 addrgenmode random type macvlan mode bridge
+        - ip link set vrrp10 address 00:00:5e:00:01:0a
+        - ip addr add 192.168.10.1/24 dev vrrp10
+        - ip link set vrrp10 up
+        - ip link add vrrp20 link eth2.20 addrgenmode random type macvlan mode bridge
+        - ip link set vrrp20 address 00:00:5e:00:01:14
+        - ip addr add 192.168.20.1/24 dev vrrp20
+        - ip link set vrrp20 up
+
+    cs2:
+      kind: frr
+      startup-config: cs2/frr.conf
+      exec:
+        - ip route del default
+        - sysctl -w net.ipv4.conf.all.ignore_routes_with_linkdown=1
+        - ip link add link eth2 name eth2.10 type vlan id 10
+        - ip link add link eth2 name eth2.20 type vlan id 20
+        - ip link set eth2.10 up
+        - ip link set eth2.20 up
+        - ip link add vrrp10 link eth2.10 addrgenmode random type macvlan mode bridge
+        - ip link set vrrp10 address 00:00:5e:00:01:0a
+        - ip addr add 192.168.10.1/24 dev vrrp10
+        - ip link set vrrp10 up
+        - ip link add vrrp20 link eth2.20 addrgenmode random type macvlan mode bridge
+        - ip link set vrrp20 address 00:00:5e:00:01:14
+        - ip addr add 192.168.20.1/24 dev vrrp20
+        - ip link set vrrp20 up
+
+    sw1:
+      kind: linux
+      image: lab-linux
+      exec:
+        - ip link add br0 type bridge vlan_filtering 1
+        - ip link set br0 up
+        - ip link set eth1 master br0
+        - ip link set eth2 master br0
+        - ip link set eth3 master br0
+        - ip link set eth4 master br0
+        - ip link set eth5 master br0
+        # トランク（tagged 10,20）: cs1・cs2・srv1
+        - bridge vlan add dev eth1 vid 10
+        - bridge vlan add dev eth1 vid 20
+        - bridge vlan add dev eth2 vid 10
+        - bridge vlan add dev eth2 vid 20
+        - bridge vlan add dev eth5 vid 10
+        - bridge vlan add dev eth5 vid 20
+        # アクセス: pc1=VLAN10、pc2=VLAN20
+        - bridge vlan del dev eth3 vid 1
+        - bridge vlan add dev eth3 vid 10 pvid untagged
+        - bridge vlan del dev eth4 vid 1
+        - bridge vlan add dev eth4 vid 20 pvid untagged
+
+    srv1:
+      kind: linux
+      image: lab-server
+      binds:
+        - srv1/dnsmasq.conf:/etc/dnsmasq.conf:ro
+        - srv1/unbound.conf:/etc/unbound/unbound.conf:ro
+      exec:
+        - ip link add link eth1 name eth1.10 type vlan id 10
+        - ip link add link eth1 name eth1.20 type vlan id 20
+        - ip addr add 192.168.10.10/24 dev eth1.10
+        - ip addr add 192.168.20.10/24 dev eth1.20
+        - ip link set eth1.10 up
+        - ip link set eth1.20 up
+        - ip route replace default via 192.168.10.1
+        - dnsmasq --conf-file=/etc/dnsmasq.conf
+        - unbound -c /etc/unbound/unbound.conf
+
+    dmz1:
+      kind: linux
+      image: lab-server
+      binds:
+        - dmz1/named.conf:/etc/bind/named.conf:ro
+        - dmz1/db.corp.example:/etc/bind/db.corp.example:ro
+        - web/whoami.conf:/etc/nginx/conf.d/whoami.conf:ro
+      exec:
+        - ip addr add 192.168.100.10/24 dev eth1
+        - ip route replace default via 192.168.100.1
+        - sh -c "mkdir -p /run/named /var/log/named && chown bind:bind /run/named /var/log/named"
+        - named -u bind -c /etc/bind/named.conf
+        - nginx
+
+    ext1:
+      kind: linux
+      image: lab-server
+      binds:
+        - web/whoami.conf:/etc/nginx/conf.d/whoami.conf:ro
+      exec:
+        - ip addr add 203.0.113.10/24 dev eth1
+        - ip route replace default via 203.0.113.1
+        - nginx
+
+    pc1:
+      kind: linux
+      image: lab-linux
+      exec:
+        - ip route del default   # 管理用eth0のdefaultを消し、DHCPのGWを使わせる
+    pc2:
+      kind: linux
+      image: lab-linux
+      exec:
+        - ip route del default
+
+  links:
+    # 段階1・2と同じBGP網
+    - endpoints: ["r1:eth1", "r2:eth1"]    # 10.1.12.0/30
+    - endpoints: ["r1:eth2", "r3:eth1"]    # 10.1.13.0/30
+    - endpoints: ["r2:eth2", "r3:eth2"]    # 10.1.23.0/30
+    - endpoints: ["r2:eth3", "r4:eth1"]    # 172.16.24.0/30 主系
+    - endpoints: ["r3:eth3", "r4:eth2"]    # 172.16.34.0/30 副系
+    # 本社LAN（段階2と同じ）
+    - endpoints: ["r1:eth3", "cs1:eth1"]   # 10.1.101.0/30
+    - endpoints: ["r1:eth4", "cs2:eth1"]   # 10.1.102.0/30
+    - endpoints: ["cs1:eth2", "sw1:eth1"]  # トランク 10,20
+    - endpoints: ["cs2:eth2", "sw1:eth2"]  # トランク 10,20
+    - endpoints: ["pc1:eth1", "sw1:eth3"]  # アクセス VLAN10
+    - endpoints: ["pc2:eth1", "sw1:eth4"]  # アクセス VLAN20
+    - endpoints: ["srv1:eth1", "sw1:eth5"] # トランク 10,20
+    # 段階3で追加
+    - endpoints: ["r1:eth5", "dmz1:eth1"]  # DMZ 192.168.100.0/24
+    - endpoints: ["r4:eth3", "ext1:eth1"]  # インターネット側 203.0.113.0/24

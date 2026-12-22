@@ -1,0 +1,14 @@
+; corp.example 社外向けゾーン（インターネットから見える名前だけを載せる）
+; srv1 など社内の名前は載せない＝内部の構成を外に見せない
+$TTL 300
+@       IN SOA  ns.corp.example. hostmaster.corp.example. (
+                2026122101 ; serial  変更したら必ず増やす
+                3600       ; refresh
+                900        ; retry
+                604800     ; expire
+                300 )      ; negative cache TTL
+
+        IN NS   ns.corp.example.
+
+ns      IN A    198.51.100.10
+www     IN A    198.51.100.10
