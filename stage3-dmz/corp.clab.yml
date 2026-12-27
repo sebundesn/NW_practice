@@ -35,11 +35,11 @@ topology:
         - ip link add link eth2 name eth2.20 type vlan id 20
         - ip link set eth2.10 up
         - ip link set eth2.20 up
-        - ip link add vrrp10 link eth2.10 addrgenmode random type macvlan mode bridge
+        - ip link add vrrp10 link eth2.10 type macvlan mode bridge
         - ip link set vrrp10 address 00:00:5e:00:01:0a
         - ip addr add 192.168.10.1/24 dev vrrp10
         - ip link set vrrp10 up
-        - ip link add vrrp20 link eth2.20 addrgenmode random type macvlan mode bridge
+        - ip link add vrrp20 link eth2.20 type macvlan mode bridge
         - ip link set vrrp20 address 00:00:5e:00:01:14
         - ip addr add 192.168.20.1/24 dev vrrp20
         - ip link set vrrp20 up
@@ -54,11 +54,11 @@ topology:
         - ip link add link eth2 name eth2.20 type vlan id 20
         - ip link set eth2.10 up
         - ip link set eth2.20 up
-        - ip link add vrrp10 link eth2.10 addrgenmode random type macvlan mode bridge
+        - ip link add vrrp10 link eth2.10 type macvlan mode bridge
         - ip link set vrrp10 address 00:00:5e:00:01:0a
         - ip addr add 192.168.10.1/24 dev vrrp10
         - ip link set vrrp10 up
-        - ip link add vrrp20 link eth2.20 addrgenmode random type macvlan mode bridge
+        - ip link add vrrp20 link eth2.20 type macvlan mode bridge
         - ip link set vrrp20 address 00:00:5e:00:01:14
         - ip addr add 192.168.20.1/24 dev vrrp20
         - ip link set vrrp20 up
