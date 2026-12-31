@@ -18,7 +18,7 @@
   r1→r2 へ0.2秒間隔でpingを打ちながら、3秒後にr1のeth1を切ります
  OK  4-1  リンク断のあと、r1 → 10.0.0.2 は eth2（r3経由）に変わった
  OK  4-2  リンク断のあとも r2 に届く
-      切替中のping: 50 packets transmitted, 50 received, 0% packet loss, time 9950ms
+      切替中のping: 50 packets transmitted, 50 received, 0% packet loss, time 9903ms
       リンクを戻しました（経路がeth1に復帰）
 
 結果: OK 10 / NG 0

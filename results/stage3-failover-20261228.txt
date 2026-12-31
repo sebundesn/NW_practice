@@ -1,0 +1,56 @@
+準備: 経路が揃うのを待ちます（最大60秒）
+準備: pc1・pc2 でDHCPを取り直します
+  pc1=192.168.10.144  pc2=192.168.20.132
+
+[1. 経路（OSPF・BGP）]
+ OK  1-1  cs1の既定経路はOSPFでr1から来ている
+ OK  1-2  ISP(r4)に会社の公開アドレス198.51.100.0/24が届いている
+ OK  1-3  ISP(r4)に社内の私設アドレス(192.168.x.x)は出ていない
+ OK  1-4  r1から社外へは主系（r2・eth1）を通る
+
+[2. VLAN・VRRP・DHCP（段階2の部分）]
+ OK  2-1  VRRPのMaster: VLAN10はcs1、VLAN20はcs2
+ OK  2-2  pc1がVLAN10のアドレスをDHCPで取得
+ OK  2-3  pc2がVLAN20のアドレスをDHCPで取得
+ OK  2-4  pc1の既定経路は仮想IP 192.168.10.1
+ OK  2-5  VLAN間通信（pc1→pc2）
+
+[3. DNS（社内向け unbound と 社外向け BIND を分ける）]
+ OK  3-1  pc1はDHCPで配られた社内DNS(srv1)を使っている
+ OK  3-2  社内から引くと www.corp.example = 192.168.100.10（内部ビュー）
+ OK  3-3  社外から引くと www.corp.example = 198.51.100.10（外部ビュー）
+ OK  3-4  社外向けDNSに社内の名前(srv1)は載っていない
+ OK  3-5  社外向けDNSは再帰問い合わせを断る（オープンリゾルバ対策）
+ OK  3-6  社外向けDNSはゾーン転送(AXFR)を断る
+
+[4. Web・NAT]
+ OK  4-1  社内→DMZのWeb（名前で接続。送信元は社内のアドレスのまま）
+ OK  4-2  社外→公開Web（静的NAT 198.51.100.10→192.168.100.10）
+ OK  4-3  社内→社外のWeb（NAPT。送信元が198.51.100.1に変わる）
+ OK  4-4  社内から公開アドレス198.51.100.10へは届かない（だから内部DNSは私設アドレスを返す）
+
+[5. ファイアウォール（r1のnftables）]
+ OK  5-1  社内→DMZ は通す（pc1→dmz1）
+ OK  5-2  DMZ→社内 は止める（dmz1→srv1）
+ OK  5-3  DMZ→社外 も止める（公開サーバから外へは出さない）
+ OK  5-4  FWの外側(r2)→社内 は止める（r2→srv1）
+ OK  5-5  社外→公開サーバの80番は開いている
+ OK  5-6  社外→公開サーバの許可していないポート(22)は閉じている
+
+[6. 冗長化の切り替え試験（一時的に落として戻す）]
+  主系(r2-r4)を切断します。pc1→ext1へ0.2秒間隔でpingを打ち続けます
+ OK  6-1  主系断のあと、r1の出口が副系（r3・eth2）に変わった
+ OK  6-2  主系断のあとも社外のWebに届く
+      切替中のping: 75 packets transmitted, 74 received, 1.33333% packet loss, time 15516ms
+      主系を戻しました（出口がeth1に復帰）
+  cs1のLAN側(eth2)を切断します（VLAN10のMasterが落ちる）
+ OK  6-3  cs1断のあと、VLAN10のMasterがcs2に移った
+      切替中のping: 75 packets transmitted, 50 received, 33.3333% packet loss, time 15504ms
+      cs1を戻しました（プリエンプトでMasterに復帰）
+
+結果: OK 28 / NG 0
+
+[r1のFWで破棄したパケット数]
+  counter packets 0 bytes 0 comment "input dropped"
+  iifname "eth5" oifname { "eth3", "eth4" } counter packets 2 bytes 168 drop comment "DMZ to LAN denied"
+  counter packets 8 bytes 528 comment "forward dropped"

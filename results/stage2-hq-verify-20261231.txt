@@ -1,0 +1,40 @@
+準備: OSPFの既定経路とVRRPがそろうのを待ちます（最大60秒）
+準備: pc1・pc2 でDHCPを取り直します
+  pc1=192.168.10.191  pc2=192.168.20.169
+
+[1. 経路（OSPF・BGP）]
+ OK  1-1  cs1のOSPFネイバーはr1（Full）
+ OK  1-2  cs2のOSPFネイバーはr1（Full）
+ OK  1-3  cs1の既定経路はOSPFでr1から来ている
+ OK  1-4  r1はVLAN10・20の経路をOSPFで知っている
+ OK  1-5  ISP(r4)には集約した192.168.0.0/16が届いている
+ OK  1-6  ISP(r4)にVLANの細かい経路（192.168.10.0/24）は出ていない
+
+[2. VLAN（sw1・cs1）]
+ OK  2-1  sw1 eth3（pc1）はVLAN10のアクセスポート
+ OK  2-2  sw1 eth4（pc2）はVLAN20のアクセスポート
+ OK  2-3  sw1 eth1（cs1）はVLAN10・20を通すトランク
+ OK  2-4  cs1のeth2.10は802.1QのVLAN10
+
+[3. VRRP]
+ OK  3-1  VLAN10: cs1がMaster、cs2がBackup
+ OK  3-2  VLAN20: cs2がMaster、cs1がBackup
+ NG  3-3  pc1から見たゲートウェイ(192.168.10.1)のMACは仮想MAC 00:00:5e:00:01:0a（期待=ok 実際=ng）
+ OK  3-4  sw1はVLAN10の仮想MACをcs1側(eth1)で覚えている
+ OK  3-5  sw1はVLAN20の仮想MACをcs2側(eth2)で覚えている
+
+[4. DHCP]
+ OK  4-1  pc1がVLAN10のアドレス(.100〜.199)を取得
+ OK  4-2  pc2がVLAN20のアドレス(.100〜.199)を取得
+ OK  4-3  pc1の既定経路は仮想IP 192.168.10.1
+ OK  4-4  pc2の既定経路は仮想IP 192.168.20.1
+
+[5. 通信]
+ OK  5-1  同じVLAN内（pc1→srv1 192.168.10.10）
+ OK  5-2  VLAN間（pc1→pc2）
+ NG  5-3  pc1→pc2 は cs1（VLAN10のMaster）がルーティングする（期待=ok 実際=ng）
+ OK  5-4  pc2→pc1 は cs2（VLAN20のMaster）がルーティングする（行きと帰りで別の機器）
+ OK  5-5  社外へ（pc1→r4 203.0.113.1）
+ OK  5-6  社外へ（pc2→r4 203.0.113.1）
+
+結果: OK 23 / NG 2

@@ -1,0 +1,150 @@
+権威とキャッシュを分ける理由:
+    キャッシュポイズニング対策
+    オープンリゾルバにしない
+    見せる相手が違う
+
+スプリットDNS
+同じ www.corp.example でも、社内と社外で違う答えを返す仕組み
+
+
+ docker exec clab-corp-pc1 curl -s http://203.0.113.10/
+server=ext1 client=198.51.100.1
+
+
+MTU:	L2が決める上限:	1回で運べる IP パケット（IP ヘッダ込み）の大きさ
+MSS:	L4:	1回で送る TCP のデータ部分（ヘッダを除く）の大きさ
+
+
+・pc1からext側にcurlしたとき、r1のtcpdumpで、
+
+1.   r1 → ext1      [S] = SYN
+2.   ext1 → r1      [S.] = SYN + ACK
+3.   r1 → ext1      [.] = ACK
+4.   r1 →　ext1     [P.] = データ本体
+TCPの3wayhandshakeが起きた。
+
+PC1(192.168.135:44584)→r1:NAPT(198.51.100.1:44584)→ext(203.0.113.10)
+
+
+ docker exec clab-corp-dmz1 ss -tulpn
+ named(DNS)が53番で、nginxが80番で待っている
+ CPUが16個持っているので、同じプロセスが16行ある
+
+
+dig:DNSに直接問い合わせて、返ってきた答えを見せるコマンド
+pc1 dig www.corp.example
+ext1 dig www.corp.example @198.51.100.10
+
+                   ↓　結果
+
+スプリットDNSとして動いてる(社内と社外でDNSが違う)
+
+
+
+pc1（社内）
+    answer:          192.168.100.10
+    answerd server： 192.168.10.10(srv1のunbound)
+    flags:           qr aa rd ra
+
+    pc1 は、DHCP で「DNS サーバは srv1」と教わっているので、@ を付けなくてもここに聞いています。
+    flags aa: unboundがlocal-zoneとlocal-dataで自分で持っている答えを権威として返した
+    flags ra: unboundは、外の名前なら調べて回れるキャッシュDNS
+
+ext1(社外)
+    answer:          198.51.100.10
+    answered server: 198.51.100.10(dmz1のBIND)
+    flags:           qr aa rd (raがない)
+
+
+    DNATの効果で192.168.100.10が198.51.100.10になっている
+    raがなく、権威DNSとして自分のドメインのことだけ答える
+    ext1だけDNS Cookieをつけている。送信元を偽った問い合わせや、DNS を使った増幅攻撃を防ぐための、小さな合言葉で、BIND が付けている
+
+
+
+ext1 dig example.com @198.51.100.10
+    status: REFUSED　→　dmz1 の BIND が オープンリゾルバではないことの証拠
+    flags: qr rd (aa ra がない)
+
+    BIND が持っているのは corp.example のゾーンだけです。example.com は自分のドメインではないので、知りません
+
+
+    　　　　　　　↓
+    誰の質問にも調べて回って答える DNS を、オープンリゾルバと呼びます。これは攻撃の踏み台にされます。
+    これが DNS 増幅（リフレクション）攻撃。
+    公開する権威DNS は再帰をしない（recursion no）、
+    キャッシュDNS は社内だけに答える（unbound の access-control）、
+    という分け方が、その対策
+
+
+    nmap:
+        open        SYN/ACK　　　　　　待ち受けている
+        closed      RST　　　　　      届いたが、待ち受けているプログラムが無い
+        filtered    何も返らない       途中で黙って捨てられた
+
+
+
+
+docker exec clab-corp-ext1 nmap -Pn -p 22,53,80,443 198.51.100.10
+
+PORT    STATE    SERVICE
+22/tcp  filtered ssh
+53/tcp  open     domain
+80/tcp  open     http
+443/tcp filtered https
+
+
+docker exec clab-corp-srv1 nmap -Pn -p 22,53,80,443 192.168.100.10
+
+PORT    STATE  SERVICE
+22/tcp  closed ssh
+53/tcp  open   domain
+80/tcp  open   http
+443/tcp closed https
+
+
+dmz1 tail /var/log/named/query.log 
+    203.0.113.10#40781 (corp.example): zone transfer 'corp.example/AXFR/IN' denied
+    → allow-transfer {none; };
+
+     (www.corp.example): query: www.corp.example IN A +E(0)K (192.168.100.10)
+
+
+srv1 tail /var/lib/unbound/unbound.log
+    192.168.10.111 www.corp.example. A IN
+                   www.corp.example. AAAA IN
+
+
+
+docker exec clab-corp-dmz1 tail /var/log/nginx/access.log
+192.168.10.111(pc1) - - "GET / HTTP/1.1" 200 34 "-" "curl/7.88.1"
+203.0.113.10(ext1) - -   "GET / HTTP/1.1" 200 32 "-" "curl/7.88.1"
+
+
+発展：
+docker exec clab-corp-dmz1 ss -tulnH 'sport = :53' | awk '{print $1, $5}' | sort -u
+
+tcp 127.0.0.1:53　　　　　　　　　　　　　127.0.0.1 lo(ループバックアドレス)
+tcp 172.20.20.5:53                      172.20.20.5 eth0(管理用)
+tcp 192.168.100.10:53　　               192.168.100.10 eth1(DMZのアドレス)
+udp 127.0.0.1:53
+udp 172.20.20.5:53
+udp 192.168.100.10:53
+
+
+echo $MGMT
+172.20.20.5
+docker run --rm --network clab lab-linux dig +short @$MGMT www.corp.example
+198.51.100.10
+→この結果から、管理用ネットワークからとれてしまうことが分かった。
+原因はdmz1/named.confのlisten-on { any; };
+  　　　　　　　↓
+  　　     listen-on { 192.168.100.10; 127.0.0.1; };
+
+
+docker run --rm -v "$PWD/dmz1/named.conf:/etc/bind/named.conf:ro" lab-server named-checkconf /etc/bind/named.conf
+設定変更後のやつを反映させるためにまず、docker外から検証して、成功したら、
+clabを壊して生成しなおす。
+docker内で検証すると、うまくいかなかった場合取り戻せない
+
+

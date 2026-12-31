@@ -1,0 +1,43 @@
+pc1からdhcpserverへのアドレス依頼
+
+DHCPDISCOVER on eth1 to 255.255.255.255 port 67 interval 7
+DHCPOFFER of 192.168.10.175 from 192.168.10.10
+DHCPREQUEST for 192.168.10.175 on eth1 to 255.255.255.255 port 67
+DHCPACK of 192.168.10.175 from 192.168.10.10
+bound to 192.168.10.175 -- renewal in 21450 seconds.
+
+
+同様にpc2は192.168.20.133になった。
+
+64 bytes from 203.0.113.1: icmp_seq=384 ttl=61 time=0.184 ms
+64 bytes from 203.0.113.1: icmp_seq=385 ttl=61 time=0.187 ms
+64 bytes from 203.0.113.1: icmp_seq=386 ttl=61 time=0.169 ms
+64 bytes from 203.0.113.1: icmp_seq=387 ttl=61 time=0.201 ms
+64 bytes from 203.0.113.1: icmp_seq=388 ttl=61 time=0.120 ms
+64 bytes from 203.0.113.1: icmp_seq=389 ttl=61 time=0.117 ms
+64 bytes from 203.0.113.1: icmp_seq=390 ttl=61 time=0.112 ms
+64 bytes from 203.0.113.1: icmp_seq=416 ttl=61 time=0.174 ms　　timeはさほど変わらないけど、icmp_seqが飛んだ。cs1 eth2がダウンさせた
+
+
+パッシブインターフェイス：ip ospf passive
+ネットワークの広報する
+ネイバーは作らない
+Helloは送受信しない
+
+cs1:eth2.10などに付ける。VLAN10(PCが並ぶ側)にはHelloを流さない
+
+設定	向き	伝える内容
+default-information originate always	社内へ（OSPF）「社外は全部 r1 に送って」
+
+
+eBGP（ほかのASとのBGP）では、受け取る側（in）と送る側（out）の両方に、ポリシー（route-map）を書いていなければ、経路を1つも受け取らず、1つも送らない
+
+no bgp ebgp-requires-policy は、この安全策を切る設定
+
+ルーター	eBGP の相手	route-map	この設定が無いと
+r2	r4	in だけ（PRIMARY-IN）	out が無いので送れない
+r3	r4	out だけ（BACKUP-OUT）	in が無いので受け取れない
+
+neighbor 10.0.0.1 update-source 10.0.0.2 は、「r1 との BGP 接続（TCP 179番）を、自分のループバック 10.0.0.2 を送信元にして張る」
+
+neighbor 172.16.24.2 route-map PRIMARY-IN in は、「r4 から受け取る（in）経路に、PRIMARY-IN という加工ルールを当てる」

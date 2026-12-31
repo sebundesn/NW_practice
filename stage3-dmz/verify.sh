@@ -59,8 +59,17 @@ wait_until() {
 }
 
 # ---------------------------------------------------------------- 準備
-if ! docker inspect "clab-$LAB-r1" >/dev/null 2>&1; then
+# ラボのノードが全部「running」かを確かめる（止まったノードがあると確認にならない）
+nodes=$(docker ps -a --filter "name=clab-$LAB-" --format '{{.Names}} {{.State}}')
+if [ -z "$nodes" ]; then
   echo "ラボが起動していません。先に: clab deploy -t corp.clab.yml" >&2
+  exit 1
+fi
+stopped=$(printf '%s\n' "$nodes" | awk '$2 != "running" {print $1}' | tr '\n' ' ')
+if [ -n "$stopped" ]; then
+  echo "止まっているノードがあります: $stopped" >&2
+  echo "PCの再起動などで止まったラボは、docker start では元に戻りません（ノード間のリンクが消えるため）。" >&2
+  echo "作り直してください: clab destroy -t corp.clab.yml --cleanup && clab deploy -t corp.clab.yml" >&2
   exit 1
 fi
 
